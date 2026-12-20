@@ -1,0 +1,26 @@
+# 哔哩哔哩 Pro
+
+哔哩哔哩 Pro 是面向 XY Music 的 MusicFree 格式插件。独立仓库继承 XY Music Mobile 的 AGPL-3.0-only 许可证。
+
+## 安装
+
+在 XY Music 打开 **设置 → 插件 → 在线安装**，粘贴下面的地址。也可以下载脚本，再通过「本地导入」安装。
+
+```text
+https://raw.githubusercontent.com/kaishui-server/Bilibili-Pro/main/index.js
+```
+
+## 导入收藏夹
+
+打开 **导入歌单 → 从网络导入**，选择「哔哩哔哩 Pro」。在「收藏夹ID」中填写公开收藏夹链接里 `fid=` 后的整串数字，或粘贴完整收藏夹链接。
+
+插件会分页导入有效的视频条目，保留收藏夹名称和封面。支持公开作品的详情、播放、作者投稿与合集，具体可用性取决于 B 站对当前连接开放的接口。搜索如果被 B 站限制，可使用公开视频链接或公开收藏夹导入。
+
+## 开发
+
+`index.js` 是插件源码，也是可直接导入的脚本。由宿主提供 `axios`。运行以下命令可检查语法和回归测试。
+
+```sh
+node --check index.js
+node --test
+```
