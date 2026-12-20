@@ -67,6 +67,9 @@ test("搜索受限时报错，访问公开视频链接仍然可用", async () =>
   await assert.rejects(plugin.search("音乐", 1, "music"), /未向当前连接开放搜索/);
   const item = await plugin.importMusicItem("https://www.bilibili.com/video/BV1CZ4y1T7gC");
   assert.equal(item.title, "公开视频");
+  const result = await plugin.search("BV1CZ4y1T7gC", 1, "music");
+  assert.equal(result.isEnd, true);
+  assert.equal(result.data[0].title, "公开视频");
 });
 
 test("作者投稿直接走公开列表接口", async () => {

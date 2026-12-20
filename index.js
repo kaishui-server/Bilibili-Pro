@@ -102,6 +102,13 @@ async function searchBase(keyword, page, searchType) {
 }
 
 async function searchVideos(keyword, page) {
+  const text = String(keyword || "").trim();
+  const isVideoAddress = /^(?:BV[a-zA-Z0-9]{10}|av[1-9]\d*)$/i.test(text) ||
+    /^https?:\/\/(?:www\.)?bilibili\.com\/video\//i.test(text);
+  if (isVideoAddress) {
+    const item = pageNumber(page) === 1 ? await importMusicItem(text) : undefined;
+    return { isEnd: true, data: item ? [item] : [] };
+  }
   const result = await searchBase(keyword, page, "video");
   return { isEnd: Number(result.numResults || 0) <= pageNumber(page) * PAGE_SIZE, data: (result.result || []).map(media) };
 }
@@ -445,9 +452,9 @@ module.exports = {
   id: "bilibili-home-complete",
   platform: "哔哩哔哩Pro",
   appVersion: ">=0.0",
-  version: "1.0.11",
+  version: "1.0.12",
   author: "XYMusic-Firefox",
-  remark: "更强的哔哩哔哩插件，支持获取作者完整作品、合集等更多信息。音乐交流群656117919",
+  remark: "更强的哔哩哔哩插件，支持获取作者完整作品、合集、系列、视频，支持导入收藏夹。音乐交流群656117919",
   cacheControl: "no-cache",
   primaryKey: ["id", "aid", "bvid", "cid"],
   srcUrl: "https://raw.githubusercontent.com/kaishui-server/Bilibili-Pro/main/index.js",
