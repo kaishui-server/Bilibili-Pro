@@ -7,10 +7,12 @@ const { runInNewContext } = require("node:vm");
 
 const source = readFileSync(require.resolve("./index.js"), "utf8");
 
-function loadPlugin(get) {
+function loadPlugin(get, variables = {}) {
   const module = { exports: {} };
   runInNewContext(source, {
     module,
+    env: { getUserVariables: () => variables },
+    setTimeout(callback) { callback(); },
     require(name) {
       assert.equal(name, "axios");
       return { get };
@@ -51,7 +53,7 @@ test("收藏夹支持完整链接和分页，保留可播放视频", async () =>
   assert.equal(result.musicList[0].artist, "作者");
 });
 
-test("搜索受限时报错，访问公开视频链接仍然可用", async () => {
+test("三次关键词搜索均受限后仍可搜索公开视频链接", async () => {
   const plugin = loadPlugin(async (url, { headers, params }) => {
     assert.equal(headers.cookie, undefined);
     switch (new URL(url).pathname) {
@@ -64,7 +66,7 @@ test("搜索受限时报错，访问公开视频链接仍然可用", async () =>
         assert.fail("意外请求 " + url);
     }
   });
-  await assert.rejects(plugin.search("音乐", 1, "music"), /未向当前连接开放搜索/);
+  await assert.rejects(plugin.search("音乐", 1, "music"), /搜索暂时失败/);
   const item = await plugin.importMusicItem("https://www.bilibili.com/video/BV1CZ4y1T7gC");
   assert.equal(item.title, "公开视频");
   const result = await plugin.search("BV1CZ4y1T7gC", 1, "music");
@@ -85,4 +87,88 @@ test("作者投稿直接走公开列表接口", async () => {
   const result = await plugin.getArtistWorks({ mid: 686127 }, 1, "music");
   assert.equal(result.isEnd, true);
   assert.equal(result.data[0].title, "公开视频");
+});
+
+test("HTTP 200 中的 -412 最多重试两次", async () => {
+  let calls = 0;
+  const plugin = loadPlugin(async () => {
+    calls++;
+    return { data: { code: -412, message: "request was banned" } };
+  });
+  await assert.rejects(plugin.search("音乐", 1, "artist"), /搜索暂时失败/);
+  assert.equal(calls, 3);
+});
+
+test("前两次搜索失败后返回第三次的结果", async () => {
+  let calls = 0;
+  const plugin = loadPlugin(async (url, { params }) => {
+    assert.equal(new URL(url).pathname, "/x/web-interface/search/type");
+    assert.equal(params.keyword, "音乐");
+    if (++calls < 3) {
+      return { data: { code: -412, message: "request was banned" } };
+    }
+    return response({ result: [{ bvid: "BV1CZ4y1T7gC", title: "测试结果" }] });
+  });
+  const result = await plugin.search("音乐", 1, "music");
+  assert.equal(calls, 3);
+  assert.equal(result.data[0].title, "测试结果");
+});
+
+test("UP 主搜索收到无效响应后重试，忽略列表中的空项", async () => {
+  let calls = 0;
+  const plugin = loadPlugin(async (url, { params }) => {
+    assert.equal(new URL(url).pathname, "/x/web-interface/search/type");
+    assert.equal(params.search_type, "bili_user");
+    calls++;
+    if (calls === 1) return response(null);
+    if (calls === 2) return response({ result: { unexpected: true } });
+    return response({ result: [null, { mid: 42, uname: "测试作者" }] });
+  });
+  const result = await plugin.search("作者", 1, "artist");
+  assert.equal(calls, 3);
+  assert.deepEqual(Array.from(result.data, author => author.name), ["测试作者"]);
+});
+
+test("服务端要求等待时停止自动重试", async () => {
+  let calls = 0;
+  const plugin = loadPlugin(async () => {
+    calls++;
+    throw Object.assign(new Error("Too Many Requests"), {
+      response: { status: 429, headers: { "retry-after": "60" } },
+    });
+  });
+  await assert.rejects(plugin.search("音乐", 1, "music"), /搜索暂时失败/);
+  assert.equal(calls, 1);
+});
+
+test("关键词搜索和收藏夹使用用户 Cookie，公开视频详情保持匿名", async () => {
+  const cookie = "SESSDATA=test-session; DedeUserID=42";
+  const plugin = loadPlugin(async (url, { headers, maxRedirects }) => {
+    const { origin, pathname } = new URL(url);
+    assert.equal(origin, "https://api.bilibili.com");
+    if (pathname === "/x/web-interface/view") {
+      assert.equal(headers.cookie, undefined);
+      return response({ aid: 11, title: "公开视频" });
+    }
+    assert.equal(headers.cookie, cookie);
+    assert.equal(maxRedirects, 0);
+    if (pathname === "/x/web-interface/search/type") return response({ result: [] });
+    assert.equal(pathname, "/x/v3/fav/resource/list");
+    return response({
+      info: { title: "我的收藏" },
+      has_more: false,
+      medias: [{ id: 11, type: 2, title: "收藏视频" }],
+    });
+  }, { cookie, sessdata: "ignored" });
+  await plugin.search("测试", 1, "music");
+  assert.equal((await plugin.importMusicSheet("1052622027")).title, "我的收藏");
+  assert.equal((await plugin.importMusicItem("av11")).title, "公开视频");
+});
+
+test("只填 SESSDATA 时生成对应 Cookie", async () => {
+  const plugin = loadPlugin(async (_url, { headers }) => {
+    assert.equal(headers.cookie, "SESSDATA=test%2Csession");
+    return response({ result: [] });
+  }, { sessdata: "SESSDATA=test%2Csession" });
+  await plugin.search("测试", 1, "music");
 });
