@@ -14,7 +14,7 @@ https://raw.githubusercontent.com/kaishui-server/Bilibili-Pro/main/index.js
 
 ## 用户变量
 
-在 XY Music 的「插件管理 → MusicFree → 哔哩哔哩Pro → ⋮ → 用户变量」里，可选填自己账号的完整 Cookie 或单独的 SESSDATA。两个都填写时优先使用完整 Cookie。登录信息用于关键词搜索和收藏夹读取，清空并保存即可恢复匿名使用。新版 XY Music 将这两项保存在设备安全存储中。
+在 XY Music 的「插件管理 → MusicFree → 哔哩哔哩Pro → ⋮ → 用户变量」里，可选填自己账号的完整 Cookie 或单独的 SESSDATA。两个都填写时优先使用完整 Cookie。登录信息用于读取收藏夹，公开视频和 UP 主的关键词搜索始终使用公开查询。清空并保存后仍可导入公开收藏夹。新版 XY Music 将这两项保存在设备安全存储中。
 
 ## 导入收藏夹
 

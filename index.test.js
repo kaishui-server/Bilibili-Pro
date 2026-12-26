@@ -141,18 +141,25 @@ test("服务端要求等待时停止自动重试", async () => {
   assert.equal(calls, 1);
 });
 
-test("关键词搜索和收藏夹使用用户 Cookie，公开视频详情保持匿名", async () => {
+test("登录后公开视频、UP 主搜索和详情仍用公开请求，收藏夹使用 Cookie", async () => {
   const cookie = "SESSDATA=test-session; DedeUserID=42";
-  const plugin = loadPlugin(async (url, { headers, maxRedirects }) => {
+  const plugin = loadPlugin(async (url, { headers, maxRedirects, params }) => {
     const { origin, pathname } = new URL(url);
     assert.equal(origin, "https://api.bilibili.com");
     if (pathname === "/x/web-interface/view") {
       assert.equal(headers.cookie, undefined);
       return response({ aid: 11, title: "公开视频" });
     }
+    if (pathname === "/x/web-interface/search/type") {
+      if (headers.cookie) throw new Error("登录会话请求失败");
+      return response({
+        result: params.search_type === "bili_user"
+          ? [{ mid: 42, uname: "测试作者" }]
+          : [{ aid: 11, title: "公开视频" }],
+      });
+    }
     assert.equal(headers.cookie, cookie);
     assert.equal(maxRedirects, 0);
-    if (pathname === "/x/web-interface/search/type") return response({ result: [] });
     assert.equal(pathname, "/x/v3/fav/resource/list");
     return response({
       info: { title: "我的收藏" },
@@ -160,15 +167,21 @@ test("关键词搜索和收藏夹使用用户 Cookie，公开视频详情保持�
       medias: [{ id: 11, type: 2, title: "收藏视频" }],
     });
   }, { cookie, sessdata: "ignored" });
-  await plugin.search("测试", 1, "music");
+  assert.equal((await plugin.search("测试", 1, "music")).data[0].title, "公开视频");
+  assert.equal((await plugin.search("测试", 1, "artist")).data[0].name, "测试作者");
   assert.equal((await plugin.importMusicSheet("1052622027")).title, "我的收藏");
   assert.equal((await plugin.importMusicItem("av11")).title, "公开视频");
 });
 
-test("只填 SESSDATA 时生成对应 Cookie", async () => {
-  const plugin = loadPlugin(async (_url, { headers }) => {
+test("只填 SESSDATA 时，导入收藏夹会生成对应 Cookie", async () => {
+  const plugin = loadPlugin(async (url, { headers }) => {
+    assert.equal(new URL(url).pathname, "/x/v3/fav/resource/list");
     assert.equal(headers.cookie, "SESSDATA=test%2Csession");
-    return response({ result: [] });
+    return response({
+      info: { title: "我的收藏" },
+      has_more: false,
+      medias: [{ id: 11, type: 2, title: "收藏视频" }],
+    });
   }, { sessdata: "SESSDATA=test%2Csession" });
-  await plugin.search("测试", 1, "music");
+  assert.equal((await plugin.importMusicSheet("1052622027")).title, "我的收藏");
 });
