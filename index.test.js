@@ -141,36 +141,96 @@ test("服务端要求等待时停止自动重试", async () => {
   assert.equal(calls, 1);
 });
 
-test("登录后公开视频、UP 主搜索和详情仍用公开请求，收藏夹使用 Cookie", async () => {
+test("搜索、作品、音视频解析与收藏夹请求携带 Cookie，媒体直链请求头不包含 Cookie", async () => {
   const cookie = "SESSDATA=test-session; DedeUserID=42";
-  const plugin = loadPlugin(async (url, { headers, maxRedirects, params }) => {
+  const plugin = loadPlugin(async (url, { headers, maxRedirects, params, timeout }) => {
     const { origin, pathname } = new URL(url);
     assert.equal(origin, "https://api.bilibili.com");
-    if (pathname === "/x/web-interface/view") {
-      assert.equal(headers.cookie, undefined);
-      return response({ aid: 11, title: "公开视频" });
-    }
-    if (pathname === "/x/web-interface/search/type") {
-      if (headers.cookie) throw new Error("登录会话请求失败");
-      return response({
-        result: params.search_type === "bili_user"
-          ? [{ mid: 42, uname: "测试作者" }]
-          : [{ aid: 11, title: "公开视频" }],
-      });
-    }
     assert.equal(headers.cookie, cookie);
     assert.equal(maxRedirects, 0);
-    assert.equal(pathname, "/x/v3/fav/resource/list");
-    return response({
-      info: { title: "我的收藏" },
-      has_more: false,
-      medias: [{ id: 11, type: 2, title: "收藏视频" }],
-    });
+
+    switch (pathname) {
+      case "/x/web-interface/search/type":
+        assert.equal(timeout, 3000);
+        return response({
+          result: params.search_type === "bili_user"
+            ? [{ mid: 42, uname: "测试作者" }]
+            : [{ aid: 11, title: "测试视频" }],
+        });
+      case "/x/web-interface/view":
+        assert.equal(timeout, 3000);
+        return response({ cid: 8, aid: 11, title: "测试视频" });
+      case "/x/player/playurl":
+        assert.equal(timeout, 3000);
+        assert.equal(params.cid, 8);
+        return params.fnval === 16
+          ? response({ dash: { audio: [{ baseUrl: "https://example.com/audio" }] } })
+          : response({ durl: [{ url: "https://example.com/video" }] });
+      case "/x/v2/medialist/resource/list":
+        return response({
+          total_count: 1,
+          has_more: false,
+          media_list: [{ id: 11, type: 2, title: "测试投稿" }],
+        });
+      case "/x/v3/fav/resource/list":
+        return response({
+          info: { title: "我的收藏" },
+          has_more: false,
+          medias: [{ id: 11, type: 2, title: "收藏视频" }],
+        });
+      default:
+        assert.fail("意外请求 " + pathname);
+    }
   }, { cookie, sessdata: "ignored" });
-  assert.equal((await plugin.search("测试", 1, "music")).data[0].title, "公开视频");
+
+  assert.equal((await plugin.search("测试", 1, "music")).data[0].title, "测试视频");
   assert.equal((await plugin.search("测试", 1, "artist")).data[0].name, "测试作者");
+  assert.equal((await plugin.getArtistWorks({ mid: 42 }, 1, "music")).data[0].title, "测试投稿");
   assert.equal((await plugin.importMusicSheet("1052622027")).title, "我的收藏");
-  assert.equal((await plugin.importMusicItem("av11")).title, "公开视频");
+
+  const audio = await plugin.getMediaSource({ aid: 11 });
+  const video = await plugin.getMvSource({ aid: 11 });
+  assert.equal(audio.url, "https://example.com/audio");
+  assert.equal(video.url, "https://example.com/video");
+  for (const headers of [audio.headers, video.headers]) {
+    assert.equal(Object.keys(headers).some(key => key.toLowerCase() === "cookie"), false);
+  }
+});
+
+test("账号请求超时后仅尝试一次匿名模式，分页后续请求沿用匿名模式", async () => {
+  const cookies = [];
+  const plugin = loadPlugin(async (_url, { headers, params }) => {
+    cookies.push(headers.cookie);
+    if (headers.cookie) throw Object.assign(new Error("超时"), { code: "ECONNABORTED" });
+    if (!params.oid) {
+      return response({
+        total_count: 2,
+        has_more: true,
+        media_list: [{ id: 11, type: 2, title: "第一条" }],
+      });
+    }
+    return response({
+      total_count: 2,
+      has_more: false,
+      media_list: [{ id: 12, type: 2, title: "第二条" }],
+    });
+  }, { sessdata: "test-session" });
+  const result = await plugin.getArtistWorks({ mid: 42 }, 1, "music");
+  assert.equal(result.data.length, 2);
+  assert.deepEqual(cookies, ["SESSDATA=test-session", undefined, undefined]);
+});
+
+test("服务端要求等待时，搜索不切换到匿名请求", async () => {
+  let calls = 0;
+  const plugin = loadPlugin(async (_url, { headers }) => {
+    calls++;
+    assert.equal(headers.cookie, "SESSDATA=test-session");
+    throw Object.assign(new Error("Too Many Requests"), {
+      response: { status: 429, headers: { "retry-after": "60" } },
+    });
+  }, { sessdata: "test-session" });
+  await assert.rejects(plugin.search("音乐", 1, "music"), /搜索暂时失败/);
+  assert.equal(calls, 1);
 });
 
 test("只填 SESSDATA 时，导入收藏夹会生成对应 Cookie", async () => {
