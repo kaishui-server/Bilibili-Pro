@@ -22,6 +22,10 @@ https://raw.githubusercontent.com/kaishui-server/Bilibili-Pro/main/index.js
 
 插件会分页导入有效的视频条目，保留收藏夹名称和封面。支持公开作品的详情、播放、作者投稿与合集，具体可用性取决于 B 站对当前连接开放的接口。搜索如果被 B 站限制，可使用公开视频链接或公开收藏夹导入。
 
+## 歌词
+
+插件先读取 B 站对应分 P 的识曲结果，再按歌名、歌手和可用的时长匹配 [LRCLIB](https://lrclib.net/docs) 的同步歌词。找不到明确匹配时返回空歌词。XY Music 也可尝试已启用的其他歌词源。
+
 ## 开发
 
 `index.js` 是插件源码，也是可直接导入的脚本。由宿主提供 `axios`。运行以下命令可检查语法和回归测试。
