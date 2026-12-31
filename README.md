@@ -24,7 +24,7 @@ https://raw.githubusercontent.com/kaishui-server/Bilibili-Pro/main/index.js
 
 ## 歌词
 
-插件先读取 B 站对应分 P 的识曲结果，再按歌名、歌手和可用的时长匹配 [LRCLIB](https://lrclib.net/docs) 的同步歌词。找不到明确匹配时返回空歌词。XY Music 也可尝试已启用的其他歌词源。
+插件先读取 B 站对应分 P 的识曲结果，再按歌名、歌手和时长匹配网易云音乐的同步歌词。有翻译时同时返回原文和翻译。找不到明确匹配时返回空歌词，XY Music 也可尝试已启用的其他歌词源。接口参考 [Music-Api](https://github.com/MoTeam-cn/Music-Api/blob/main/docs/endpoint.md) 与 [网易云 MusicFree 插件](https://github.com/gwjwin/MusicFreePlugins/blob/main/official/netease/index.js)。
 
 ## 开发
 

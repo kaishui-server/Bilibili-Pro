@@ -246,7 +246,7 @@ test("只填 SESSDATA 时，导入收藏夹会生成对应 Cookie", async () => 
   assert.equal((await plugin.importMusicSheet("1052622027")).title, "我的收藏");
 });
 
-test("外部歌词使用 B 站识曲歌曲，仅选择同名同歌手的同步歌词", async () => {
+test("识曲后匹配网易云歌词，优先同时有原文与翻译的版本", async () => {
   const calls = [];
   const plugin = loadPlugin(async (url, { params, headers }) => {
     const { origin, pathname } = new URL(url);
@@ -256,29 +256,47 @@ test("外部歌词使用 B 站识曲歌曲，仅选择同名同歌手的同步�
       return response([{ tag_type: "bgm", music_id: "MA42" }]);
     }
     if (pathname === "/x/copyright-music-publicity/bgm/detail") {
-      assert.equal(params.music_id, "MA42");
       return response({ music_title: "测试曲", origin_artist: "测试作者" });
     }
-    assert.equal(origin, "https://lrclib.net");
+    assert.equal(origin, "https://music.163.com");
     assert.equal(headers.cookie, undefined);
-    assert.equal(params.track_name, "测试曲");
-    assert.equal(params.artist_name, "测试作者");
-    return {
-      data: [
-        { trackName: "测试曲", artistName: "其他作者", duration: 180, syncedLyrics: "[00:01.00]错误" },
-        { trackName: "测试曲", artistName: "测试作者", duration: 240, syncedLyrics: "[00:01.00]不同长度" },
-        { trackName: "测试曲", artistName: "测试作者", duration: 180, syncedLyrics: "[00:01.00]正确" },
-      ],
-    };
+    if (pathname === "/api/search/get/web") {
+      assert.equal(params.s, "测试曲 测试作者");
+      return { data: { result: { songs: [
+        { id: 1, name: "测试曲", artists: [{ name: "其他作者" }], duration: 180000 },
+        { id: 2, name: "测试曲", artists: [{ name: "测试作者" }], duration: 240000 },
+        { id: 3, name: "测试曲", artists: [{ name: "测试作者" }], duration: 180000 },
+        { id: 4, name: "测试曲", artists: [{ name: "测试作者" }], duration: 181000 },
+      ] } } };
+    }
+    assert.equal(pathname, "/api/song/lyric");
+    assert.equal(params.tv, -1);
+    assert.ok(["3", "4"].includes(params.id));
+    return { data: {
+      lrc: { lyric: "[00:01.00]Test original" },
+      tlyric: { lyric: params.id === "4" ? "[00:01.00]测试译文" : "" },
+    } };
   }, { cookie: "SESSDATA=sample" });
-  assert.equal((await plugin.getLyrics({ aid: 11, cid: 8, duration: 180 })).lyric, "[00:01.00]正确");
-  assert.deepEqual(calls, ["/x/web-interface/view/detail/tag", "/x/copyright-music-publicity/bgm/detail", "/api/search"]);
+  const result = await plugin.getLyrics({ aid: 11, cid: 8, duration: 180 });
+  assert.equal(result.rawLrc, "[00:01.00]Test original");
+  assert.equal(result.translation, "[00:01.00]测试译文");
+  assert.deepEqual(calls, [
+    "/x/web-interface/view/detail/tag", "/x/copyright-music-publicity/bgm/detail",
+    "/api/search/get/web", "/api/song/lyric", "/api/song/lyric",
+  ]);
 });
 
-test("宿主缓存有识曲信息时，插件直接查外部歌词", async () => {
+test("宿主有识曲缓存时直接查网易云，普通文本不作为同步歌词", async () => {
   const plugin = loadPlugin(async (url) => {
-    assert.equal(new URL(url).origin, "https://lrclib.net");
-    return { data: [{ trackName: "曲名", artistName: "歌手", duration: 180, plainLyrics: "无时间轴" }] };
+    const { origin, pathname } = new URL(url);
+    assert.equal(origin, "https://music.163.com");
+    if (pathname === "/api/search/get/web") {
+      return { data: { result: { songs: [
+        { id: 7, name: "曲名", artists: [{ name: "歌手" }], duration: 180000 },
+      ] } } };
+    }
+    assert.equal(pathname, "/api/song/lyric");
+    return { data: { lrc: { lyric: "无时间轴" } } };
   });
   const result = await plugin.getLyrics({ duration: 180, bilibiliRecognizedSong: { title: "曲名", artist: "歌手" } });
   assert.equal(result.lyric, "");
